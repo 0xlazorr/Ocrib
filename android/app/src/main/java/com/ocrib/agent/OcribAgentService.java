@@ -22,7 +22,9 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.Socket;
 import java.net.URL;
-import java.util.Random;
+import java.security.SecureRandom;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class OcribAgentService extends Service {
 
@@ -30,10 +32,11 @@ public class OcribAgentService extends Service {
     private static final String CHANNEL_ID = "OcribAgentServiceChannel";
     private static final int NOTIFICATION_ID = 101;
 
-    private static boolean isRunning = false;
+    private static volatile boolean isRunning = false;
     private Thread connectionThread;
     private Socket tcpSocket;
     private volatile boolean shouldRun = true;
+    private ExecutorService downloadExecutor;
 
     private SharedPreferences prefs;
 
@@ -68,6 +71,9 @@ public class OcribAgentService extends Service {
         startForeground(NOTIFICATION_ID, notification);
 
         // Start background connection thread
+        if (downloadExecutor == null || downloadExecutor.isShutdown()) {
+            downloadExecutor = Executors.newFixedThreadPool(4);
+        }
         connectionThread = new Thread(this::runConnectionLoop, "OcribConnectionThread");
         connectionThread.start();
 
@@ -82,6 +88,9 @@ public class OcribAgentService extends Service {
         disconnectSocket();
         if (connectionThread != null) {
             connectionThread.interrupt();
+        }
+        if (downloadExecutor != null) {
+            downloadExecutor.shutdownNow();
         }
     }
 
@@ -117,7 +126,7 @@ public class OcribAgentService extends Service {
 
                 if (!isPaired) {
                     // Generate 6-digit PIN
-                    int pin = 100000 + new Random().nextInt(900000);
+                    int pin = 100000 + new SecureRandom().nextInt(900000);
                     prefs.edit().putInt("pair_pin", pin).apply();
 
                     String deviceName = Build.MODEL;
@@ -163,8 +172,10 @@ public class OcribAgentService extends Service {
                     String taskUrl = new String(buffer, 0, bytes).trim();
                     Log.d(TAG, "Incoming download task: " + taskUrl);
 
-                    // Download in a separate task so it doesn't block the TCP read loop
-                    new Thread(() -> performDownload(taskUrl), "DownloadWorker").start();
+                    // Download in a bounded executor so it doesn't block the TCP read loop or OOM
+                    if (downloadExecutor != null && !downloadExecutor.isShutdown()) {
+                        downloadExecutor.submit(() -> performDownload(taskUrl));
+                    }
                 }
 
             } catch (Exception e) {
@@ -185,7 +196,12 @@ public class OcribAgentService extends Service {
 
     private void performDownload(String urlString) {
         try {
-            // Extract filename
+            if (urlString == null || !(urlString.startsWith("http://") || urlString.startsWith("https://"))) {
+                Log.e(TAG, "Rejected invalid download URL scheme.");
+                return;
+            }
+
+            // Extract and sanitize filename
             String filename = "downloaded_file";
             int lastSlash = urlString.lastIndexOf('/');
             if (lastSlash != -1) {
@@ -195,16 +211,37 @@ public class OcribAgentService extends Service {
             if (queryMark != -1) {
                 filename = filename.substring(0, queryMark);
             }
+            int hashMark = filename.indexOf('#');
+            if (hashMark != -1) {
+                filename = filename.substring(0, hashMark);
+            }
+            filename = filename.replaceAll("[^A-Za-z0-9._-]", "_");
+            if (filename.length() > 128) {
+                filename = filename.substring(0, 128);
+            }
+            if (filename.isEmpty() || filename.startsWith(".") || filename.startsWith("-") || filename.equals("..")) {
+                filename = "downloaded_file";
+            }
 
             // Determine output directory (App's external downloads folder is writable without request permission popup)
             File outputDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (outputDir == null) {
+                Log.e(TAG, "External downloads directory unavailable.");
+                return;
+            }
             File outputFile = new File(outputDir, filename);
+            if (!outputFile.getCanonicalPath().startsWith(outputDir.getCanonicalPath() + File.separator)) {
+                Log.e(TAG, "Blocked path traversal attempt in download filename.");
+                return;
+            }
 
             Log.d(TAG, "Downloading " + urlString + " to " + outputFile.getAbsolutePath());
 
             URL url = new URL(urlString);
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(30000);
+            conn.setReadTimeout(300000);
             conn.connect();
 
             if (conn.getResponseCode() == HttpURLConnection.HTTP_OK) {
