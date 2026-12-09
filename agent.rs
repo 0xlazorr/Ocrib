@@ -10,17 +10,72 @@ use std::time::Duration;
 const DEFAULT_PORT: u16 = 8080;
 const DEFAULT_HOST: &str = "127.0.0.1";
 const AUTH_KEY_FILE: &str = "auth.key";
+const MAX_URL_LEN: usize = 2048;
 
-// Helper function to stream downloads directly to disk (equivalent to C fwrite callback)
-// Prevents buffering the entire file into RAM, suitable for embedded limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AgentState {
+    Disconnected,
+    Pairing,
+    Authenticating,
+    Active,
+}
+
+fn is_valid_http_url(url: &str) -> bool {
+    if url.len() < 10 || url.len() > MAX_URL_LEN {
+        return false;
+    }
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return false;
+    }
+    !url.bytes().any(|b| b < 0x20 || b == 0x7f)
+}
+
+fn sanitize_filename(url: &str) -> String {
+    let raw = url
+        .rsplit('/')
+        .next()
+        .unwrap_or("downloaded_file")
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("downloaded_file");
+
+    let sanitized: String = raw
+        .chars()
+        .take(128)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+
+    if sanitized.is_empty()
+        || sanitized.starts_with('.')
+        || sanitized.starts_with('-')
+        || sanitized == ".."
+    {
+        "downloaded_file".to_string()
+    } else {
+        sanitized
+    }
+}
+
 fn download_file(url: &str, filename: &str) -> Result<(), Box<dyn std::error::Error>> {
-    // Note: To compile without external dependencies, we use std::process to run curl.
-    // However, we avoid shell command injection by passing arguments as an array of strings 
-    // to the kernel execve, rather than running system() which spawns a subshell.
     let status = Command::new("curl")
+        .arg("--proto")
+        .arg("=http,https")
+        .arg("--connect-timeout")
+        .arg("30")
+        .arg("--max-time")
+        .arg("300")
+        .arg("--max-redirs")
+        .arg("5")
         .arg("-L")
         .arg("-o")
         .arg(filename)
+        .arg("--")
         .arg(url)
         .status()?;
 
@@ -32,31 +87,40 @@ fn download_file(url: &str, filename: &str) -> Result<(), Box<dyn std::error::Er
 }
 
 fn send_desktop_notification(filename: &str) {
+    let message = format!("Download Complete: {}", filename);
+
     #[cfg(target_os = "macos")]
     {
-        let applescript = format!("display notification \"Download Complete: {}\" with title \"Ocrib Agent\"", filename);
         let _ = Command::new("osascript")
             .arg("-e")
-            .arg(&applescript)
+            .arg("on run argv")
+            .arg("-e")
+            .arg("display notification (item 1 of argv) with title \"Ocrib Agent\"")
+            .arg("-e")
+            .arg("end run")
+            .arg("--")
+            .arg(&message)
             .status();
     }
 
     #[cfg(not(target_os = "macos"))]
     {
-        // Safe execution: avoids Shell/Command Injection!
-        // Arguments are passed as individual array items directly to execve.
-        // Even if filename is "file; rm -rf /", notify-send will print it literally.
-        if Command::new("which").arg("notify-send").status().map(|s| s.success()).unwrap_or(false) {
+        if Command::new("which")
+            .arg("notify-send")
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        {
             let _ = Command::new("notify-send")
+                .arg("--")
                 .arg("Ocrib Agent")
-                .arg(format!("Download Complete: {}", filename))
+                .arg(&message)
                 .status();
         }
     }
 }
 
 fn get_device_name() -> String {
-    // Rust standard API for hostname lookup
     hostname::get()
         .map(|h| h.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "UnknownRustDevice".to_string())
@@ -71,15 +135,14 @@ fn main() -> io::Result<()> {
         .unwrap_or(DEFAULT_PORT);
 
     let mut token = String::new();
-    let mut is_paired = false;
+    let mut has_token = false;
 
-    // Read existing pairing token
     if Path::new(AUTH_KEY_FILE).exists() {
         if let Ok(mut file) = File::open(AUTH_KEY_FILE) {
             if file.read_to_string(&mut token).is_ok() {
                 token = token.trim().to_string();
                 if !token.is_empty() {
-                    is_paired = true;
+                    has_token = true;
                 }
             }
         }
@@ -88,14 +151,17 @@ fn main() -> io::Result<()> {
     println!("Ocrib Rust Agent Starting...");
     println!("Connecting to {}:{}", server_host, server_port);
 
+    let mut state = AgentState::Disconnected;
+
     loop {
-        // Reconnect Loop
+        state = AgentState::Disconnected;
+
         match TcpStream::connect((server_host, server_port)) {
             Ok(mut stream) => {
                 let mut buffer = [0u8; 2048];
 
-                if !is_paired {
-                    // Safe PIN generation
+                if !has_token {
+                    state = AgentState::Pairing;
                     let pin: u32 = 100000 + rand::random::<u32>() % 900000;
                     let hostname = get_device_name();
 
@@ -114,15 +180,20 @@ fn main() -> io::Result<()> {
                     match stream.read(&mut buffer) {
                         Ok(bytes) if bytes > 0 => {
                             let resp = String::from_utf8_lossy(&buffer[..bytes]);
-                            if resp.starts_with("VERIFIED:") {
-                                token = resp[9..].trim().to_string();
-                                
-                                // Safe file writing (atomic creation)
-                                if let Ok(mut file) = File::create(AUTH_KEY_FILE) {
-                                    let _ = file.write_all(token.as_bytes());
+                            if let Some(verified_token) = resp.trim().strip_prefix("VERIFIED:") {
+                                let clean_token = verified_token.trim();
+                                if !clean_token.is_empty() && clean_token.len() < 128 {
+                                    token = clean_token.to_string();
+                                    if let Ok(mut file) = File::create(AUTH_KEY_FILE) {
+                                        let _ = file.write_all(token.as_bytes());
+                                    }
+                                    has_token = true;
+                                    state = AgentState::Active;
+                                    println!("Pairing successful!");
+                                } else {
+                                    thread::sleep(Duration::from_secs(5));
+                                    continue;
                                 }
-                                is_paired = true;
-                                println!("Pairing successful!");
                             } else {
                                 thread::sleep(Duration::from_secs(5));
                                 continue;
@@ -134,33 +205,35 @@ fn main() -> io::Result<()> {
                         }
                     }
                 } else {
+                    state = AgentState::Authenticating;
                     let auth_msg = format!("TOKEN:{}", token);
                     if stream.write_all(auth_msg.as_bytes()).is_err() {
                         thread::sleep(Duration::from_secs(5));
                         continue;
                     }
+                    state = AgentState::Active;
                     println!("Ocrib Active (Rust Agent).");
                 }
 
-                // Inner message loop
-                loop {
+                while state == AgentState::Active {
                     match stream.read(&mut buffer) {
                         Ok(bytes) if bytes > 0 => {
-                            let task_url = String::from_utf8_lossy(&buffer[..bytes]).trim().to_string();
-                            println!("\nIncoming task: {}", task_url);
+                            let task_url =
+                                String::from_utf8_lossy(&buffer[..bytes]).trim().to_string();
 
-                            // Extract filename safely using Rust Path API
-                            let filename = Path::new(&task_url)
-                                .file_name()
-                                .and_then(|f| f.to_str())
-                                .map(|f| f.split('?').next().unwrap_or(f))
-                                .unwrap_or("downloaded_file");
+                            if !is_valid_http_url(&task_url) {
+                                eprintln!("Rejected invalid download URL.");
+                                continue;
+                            }
+
+                            println!("\nIncoming task: {}", task_url);
+                            let filename = sanitize_filename(&task_url);
 
                             println!("Downloading to: {}", filename);
-                            match download_file(&task_url, filename) {
+                            match download_file(&task_url, &filename) {
                                 Ok(_) => {
                                     println!("Saved: {}", filename);
-                                    send_desktop_notification(filename);
+                                    send_desktop_notification(&filename);
                                 }
                                 Err(e) => {
                                     eprintln!("Download failed: {}", e);
@@ -169,6 +242,7 @@ fn main() -> io::Result<()> {
                         }
                         _ => {
                             println!("Connection lost. Retrying...");
+                            state = AgentState::Disconnected;
                             break;
                         }
                     }
