@@ -268,7 +268,7 @@ DWORD WINAPI AgentThread(LPVOID lpParam)
             char computer_name[MAX_COMPUTERNAME_LENGTH + 1];
             DWORD size = sizeof(computer_name);
             if (!GetComputerName(computer_name, &size)) {
-                strcpy(computer_name, "WindowsDevice");
+                snprintf(computer_name, sizeof(computer_name), "WindowsDevice");
             }
 
             char pin_msg[512];

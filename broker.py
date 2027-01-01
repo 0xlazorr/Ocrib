@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import hashlib
 import hmac
 import http.server
@@ -11,6 +13,7 @@ import sqlite3
 import threading
 import time
 import urllib.parse
+from contextlib import closing
 from enum import Enum
 
 PBKDF2_ITERATIONS = 200_000
@@ -171,6 +174,14 @@ def revoke_session(token: str) -> None:
         sessions.pop(token, None)
 
 
+def revoke_user_sessions(user_id: int) -> None:
+    """Revokes all active sessions belonging to a user (e.g. after password reset)."""
+    with state_lock:
+        to_remove = [k for k, v in sessions.items() if v.get("user_id") == user_id]
+        for k in to_remove:
+            del sessions[k]
+
+
 class ThreadedTCPServer:
     def __init__(self, host, port):
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -227,22 +238,28 @@ class ThreadedTCPServer:
                     conn.sendall(b"ERROR:INVALID_PIN")
                     return
 
+                paired_event = threading.Event()
+                pairing_entry = {
+                    "socket": conn,
+                    "hostname": hostname,
+                    "created_at": time.time(),
+                    "event": paired_event,
+                    "promoted_token": None,
+                }
                 with state_lock:
                     if len(pending_pairings) >= MAX_PENDING_PAIRINGS:
                         conn.sendall(b"ERROR:SERVER_BUSY")
                         return
-                    pending_pairings[pin] = {
-                        "socket": conn,
-                        "hostname": hostname,
-                        "created_at": time.time(),
-                    }
+                    pending_pairings[pin] = pairing_entry
 
                 fsm.transition(ConnectionState.PENDING_PAIRING)
                 print(f"Device waiting for PIN verification ({hostname})")
 
-                # Keep connection alive while waiting for pairing
-                conn.settimeout(300)  # 5 minutes for pairing
-                while not self._stop_event.is_set():
+                # Wait up to 5 minutes for pairing; if promoted, keep socket open in AUTHENTICATED state!
+                deadline = time.time() + 300
+                while not self._stop_event.is_set() and time.time() < deadline:
+                    if paired_event.wait(timeout=1.0):
+                        break
                     with state_lock:
                         still_pending = (
                             pin in pending_pairings
@@ -250,12 +267,23 @@ class ThreadedTCPServer:
                         )
                     if not still_pending:
                         break
+
+                promoted = pairing_entry.get("promoted_token")
+                if not promoted:
+                    return
+
+                token = promoted
+                fsm.transition(ConnectionState.AUTHENTICATED)
+                print(f"Device paired and active: {hostname}")
+
+                conn.settimeout(60)
+                while not self._stop_event.is_set():
                     try:
-                        heartbeat = conn.recv(1024)
-                        if not heartbeat:
+                        chunk = conn.recv(1024)
+                        if not chunk:
                             break
                     except socket.timeout:
-                        break
+                        continue
                 return
 
             elif data.startswith("TOKEN:"):
@@ -264,7 +292,7 @@ class ThreadedTCPServer:
                     conn.sendall(b"ERROR:INVALID_TOKEN")
                     return
 
-                with sqlite3.connect(DB_PATH) as db:
+                with closing(sqlite3.connect(DB_PATH)) as db:
                     cursor = db.cursor()
                     cursor.execute(
                         "SELECT device_name FROM devices WHERE hardware_token=?",
@@ -318,7 +346,7 @@ class ThreadedTCPServer:
 
             if token:
                 try:
-                    with sqlite3.connect(DB_PATH) as db:
+                    with closing(sqlite3.connect(DB_PATH)) as db:
                         db.execute(
                             "UPDATE devices SET status=? WHERE hardware_token=?",
                             (DeviceStatus.OFFLINE.value, token),
@@ -375,7 +403,7 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
 
             user_id = session["user_id"]
             try:
-                with sqlite3.connect(DB_PATH) as db:
+                with closing(sqlite3.connect(DB_PATH)) as db:
                     cursor = db.cursor()
                     cursor.execute(
                         "SELECT hardware_token, device_name, status, is_locked FROM devices WHERE user_id=?",
@@ -430,7 +458,7 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
         if not isinstance(data, dict):
             return self.send_json(400, {"error": "Invalid JSON object"})
 
-        with sqlite3.connect(DB_PATH) as db:
+        with closing(sqlite3.connect(DB_PATH)) as db:
             cursor = db.cursor()
 
             if self.path == "/api/login":
@@ -535,6 +563,7 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
                         (hash_password(new_password), user_id),
                     )
                     db.commit()
+                    revoke_user_sessions(user_id)
                     return self.send_json(200, {"message": "Password updated successfully"})
                 return self.send_json(400, {"error": "Invalid or expired token"})
 
@@ -569,9 +598,12 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
                     )
                     db.commit()
                     device_socket = device_info["socket"]
-                    device_socket.sendall(f"VERIFIED:{new_token}".encode("utf-8"))
                     with state_lock:
                         active_connections[new_token] = device_socket
+                    device_socket.sendall(f"VERIFIED:{new_token}".encode("utf-8"))
+                    device_info["promoted_token"] = new_token
+                    if "event" in device_info:
+                        device_info["event"].set()
                     return self.send_json(200, {"message": "Device successfully linked."})
                 except Exception:
                     return self.send_json(500, {"error": "Failed to link device"})
