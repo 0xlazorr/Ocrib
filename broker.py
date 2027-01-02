@@ -18,9 +18,13 @@ MAX_BODY_BYTES = 65_536
 MAX_URL_LENGTH = 2048
 MAX_ACTIVE_CONNECTIONS = 1024
 MAX_PENDING_PAIRINGS = 256
+PAIRING_TTL_SECONDS = 300
 MAX_SESSIONS = 1000
 SESSION_TTL_SECONDS = 86_400
 RESET_TOKEN_TTL_SECONDS = 900
+RATE_LIMIT_WINDOW_SECONDS = 60
+AUTH_RATE_LIMIT_MAX = 20
+PAIR_RATE_LIMIT_MAX = 10
 STATIC_FILES = {
     "/": "index.html",
     "/index.html": "index.html",
@@ -130,6 +134,26 @@ active_connections: dict[str, socket.socket] = {}
 pending_pairings: dict[str, dict] = {}
 sessions: dict[str, dict] = {}
 reset_tokens: dict[str, dict] = {}
+_rate_limit_buckets: dict[tuple[str, str], list[float]] = {}
+
+
+def check_rate_limit(bucket: str, client_ip: str, limit: int, now: float | None = None) -> bool:
+    """Return True if the request is within the sliding-window rate limit."""
+    ts = time.time() if now is None else now
+    cutoff = ts - RATE_LIMIT_WINDOW_SECONDS
+    key = (bucket, client_ip)
+    with state_lock:
+        if len(_rate_limit_buckets) > 4096:
+            stale = [k for k, v in _rate_limit_buckets.items() if not v or v[-1] < cutoff]
+            for k in stale:
+                del _rate_limit_buckets[k]
+        entries = [t for t in _rate_limit_buckets.get(key, []) if t > cutoff]
+        if len(entries) >= limit:
+            _rate_limit_buckets[key] = entries
+            return False
+        entries.append(ts)
+        _rate_limit_buckets[key] = entries
+        return True
 
 
 def create_session(user_id: int, username: str) -> str:
@@ -178,6 +202,7 @@ class ThreadedTCPServer:
         self.server.bind((host, port))
         self.server.listen(16)
         self._stop_event = threading.Event()
+        self._conn_semaphore = threading.BoundedSemaphore(MAX_ACTIVE_CONNECTIONS)
 
     def stop(self):
         self._stop_event.set()
@@ -192,8 +217,14 @@ class ThreadedTCPServer:
         while not self._stop_event.is_set():
             try:
                 conn, _addr = self.server.accept()
+                if not self._conn_semaphore.acquire(blocking=False):
+                    try:
+                        conn.close()
+                    except OSError:
+                        pass
+                    continue
                 threading.Thread(
-                    target=self.handle_client, args=(conn,), daemon=True
+                    target=self._run_client_guarded, args=(conn,), daemon=True
                 ).start()
             except socket.timeout:
                 continue
@@ -202,6 +233,12 @@ class ThreadedTCPServer:
                     break
             except Exception as e:
                 print(f"TCP Accept error: {e}")
+
+    def _run_client_guarded(self, conn):
+        try:
+            self.handle_client(conn)
+        finally:
+            self._conn_semaphore.release()
 
     def handle_client(self, conn):
         fsm = ConnectionFSM()
@@ -227,35 +264,55 @@ class ThreadedTCPServer:
                     conn.sendall(b"ERROR:INVALID_PIN")
                     return
 
+                paired_event = threading.Event()
+                entry = {
+                    "socket": conn,
+                    "hostname": hostname,
+                    "created_at": time.time(),
+                    "paired_event": paired_event,
+                    "paired_token": "",
+                }
                 with state_lock:
                     if len(pending_pairings) >= MAX_PENDING_PAIRINGS:
                         conn.sendall(b"ERROR:SERVER_BUSY")
                         return
-                    pending_pairings[pin] = {
-                        "socket": conn,
-                        "hostname": hostname,
-                        "created_at": time.time(),
-                    }
+                    pending_pairings[pin] = entry
 
                 fsm.transition(ConnectionState.PENDING_PAIRING)
                 print(f"Device waiting for PIN verification ({hostname})")
 
-                # Keep connection alive while waiting for pairing
-                conn.settimeout(300)  # 5 minutes for pairing
-                while not self._stop_event.is_set():
-                    with state_lock:
-                        still_pending = (
-                            pin in pending_pairings
-                            and pending_pairings[pin]["socket"] is conn
-                        )
-                    if not still_pending:
+                # Wait until /api/pair verifies the PIN or the 5-minute pairing TTL expires
+                deadline = entry["created_at"] + PAIRING_TTL_SECONDS
+                conn.settimeout(1.0)
+                while not self._stop_event.is_set() and time.time() < deadline:
+                    if paired_event.wait(timeout=0.5):
                         break
                     try:
-                        heartbeat = conn.recv(1024)
-                        if not heartbeat:
+                        peek = conn.recv(1, socket.MSG_PEEK)
+                        if not peek:
+                            return
+                    except socket.timeout:
+                        continue
+                    except OSError:
+                        return
+
+                paired_tok = entry.get("paired_token", "")
+                if not paired_tok:
+                    return
+
+                token = paired_tok
+                fsm.transition(ConnectionState.AUTHENTICATED)
+                print(f"Device paired and active: {hostname}")
+
+                # Stay connected in authenticated keepalive loop after pairing
+                conn.settimeout(60)
+                while not self._stop_event.is_set():
+                    try:
+                        chunk = conn.recv(1024)
+                        if not chunk:
                             break
                     except socket.timeout:
-                        break
+                        continue
                 return
 
             elif data.startswith("TOKEN:"):
@@ -432,8 +489,11 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
 
         with sqlite3.connect(DB_PATH) as db:
             cursor = db.cursor()
+            client_ip = self.client_address[0] if self.client_address else "unknown"
 
             if self.path == "/api/login":
+                if not check_rate_limit("login", client_ip, AUTH_RATE_LIMIT_MAX):
+                    return self.send_json(429, {"error": "Too many login attempts. Try again later."})
                 login_id = str(data.get("login_id") or "").strip()
                 password = str(data.get("password") or "")
                 if not login_id or not password:
@@ -471,6 +531,8 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json(200, {"message": "Logged out"})
 
             elif self.path == "/api/register":
+                if not check_rate_limit("register", client_ip, AUTH_RATE_LIMIT_MAX):
+                    return self.send_json(429, {"error": "Too many registration attempts. Try again later."})
                 username = str(data.get("username") or "").strip()
                 email = str(data.get("email") or "").strip()
                 password = str(data.get("password") or "")
@@ -492,12 +554,14 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
                     )
 
             elif self.path == "/api/forgot":
+                if not check_rate_limit("forgot", client_ip, AUTH_RATE_LIMIT_MAX):
+                    return self.send_json(429, {"error": "Too many reset requests. Try again later."})
                 email = str(data.get("email") or "").strip()
                 if email:
                     cursor.execute("SELECT id FROM users WHERE email=?", (email,))
                     row = cursor.fetchone()
                     if row:
-                        reset_token = secrets.token_urlsafe(16)
+                        reset_token = secrets.token_urlsafe(24)
                         now = time.time()
                         with state_lock:
                             expired = [
@@ -510,12 +574,19 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
                                     "user_id": row[0],
                                     "expires_at": now + RESET_TOKEN_TTL_SECONDS,
                                 }
-                        print(f"[SECURITY] Password reset token generated for user_id={row[0]}: {reset_token}")
+                        print(f"[SECURITY] Password reset requested for user_id={row[0]} (token redacted from logs).")
+                        if os.environ.get("ALLOW_LOCAL_RESET_FILE") == "1":
+                            reset_file = os.environ.get("RESET_TOKEN_FILE", "reset_tokens.log")
+                            fd = os.open(reset_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+                            with os.fdopen(fd, "a", encoding="utf-8") as rf:
+                                rf.write(f"user_id={row[0]} token={reset_token} expires={int(now + RESET_TOKEN_TTL_SECONDS)}\n")
                 return self.send_json(
-                    200, {"message": "If the email exists, a token was generated."}
+                    200, {"message": "If the email exists, a reset request was recorded."}
                 )
 
             elif self.path == "/api/reset":
+                if not check_rate_limit("reset", client_ip, AUTH_RATE_LIMIT_MAX):
+                    return self.send_json(429, {"error": "Too many reset attempts. Try again later."})
                 token = str(data.get("token") or "").strip()
                 new_password = str(data.get("password") or "")
                 if not token or len(new_password) < 6:
@@ -539,17 +610,26 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json(400, {"error": "Invalid or expired token"})
 
             elif self.path == "/api/pair":
+                if not check_rate_limit("pair", client_ip, PAIR_RATE_LIMIT_MAX):
+                    return self.send_json(429, {"error": "Too many pairing attempts. Try again later."})
                 session = self._get_authenticated_session()
                 if not session:
                     return self.send_json(401, {"error": "Authentication required"})
 
                 submitted_pin = str(data.get("token") or "").strip()
+                now = time.time()
                 with state_lock:
+                    expired_pins = [
+                        p for p, info in pending_pairings.items()
+                        if now - info.get("created_at", 0) > PAIRING_TTL_SECONDS
+                    ]
+                    for p in expired_pins:
+                        del pending_pairings[p]
                     device_info = pending_pairings.pop(submitted_pin, None)
 
                 if not device_info:
                     return self.send_json(
-                        400, {"error": "Invalid PIN or device not waiting."}
+                        400, {"error": "Invalid or expired PIN, or device not waiting."}
                     )
 
                 new_token = secrets.token_hex(32)
@@ -569,9 +649,12 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
                     )
                     db.commit()
                     device_socket = device_info["socket"]
-                    device_socket.sendall(f"VERIFIED:{new_token}".encode("utf-8"))
+                    device_socket.sendall(f"VERIFIED:{new_token}\n".encode("utf-8"))
                     with state_lock:
                         active_connections[new_token] = device_socket
+                    device_info["paired_token"] = new_token
+                    if "paired_event" in device_info:
+                        device_info["paired_event"].set()
                     return self.send_json(200, {"message": "Device successfully linked."})
                 except Exception:
                     return self.send_json(500, {"error": "Failed to link device"})
@@ -641,7 +724,7 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
 
                     if conn is not None:
                         try:
-                            conn.sendall(link.encode("utf-8"))
+                            conn.sendall((link + "\n").encode("utf-8"))
                             cursor.execute(
                                 "INSERT INTO history (hardware_token, download_link) VALUES (?, ?)",
                                 (token, link),

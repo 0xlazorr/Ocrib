@@ -1,4 +1,4 @@
-name: Fetch Relay Agent Cross-Platform Build CI/CD
+name: Fetch Relay Cross-Platform Build and Test CI
 
 on:
   push:
@@ -7,6 +7,20 @@ on:
     branches: [ main, master ]
 
 jobs:
+  # 0. Test Python Broker & Pairing FSM
+  test-broker:
+    name: Test Broker and Pairing FSM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run broker unit and integration tests
+        run: python3 -m unittest discover -s tests -v
+
   # 1. Build Debian Package for Linux
   build-linux:
     name: Build Linux DEB Package
@@ -72,16 +86,18 @@ jobs:
       - name: Setup MSVC developer command prompt
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Install static libcurl using vcpkg
+      - name: Install static libcurl (Schannel TLS) using vcpkg
         run: |
-          vcpkg install curl[ssl]:x64-windows-static
+          vcpkg install curl[schannel]:x64-windows-static
 
       - name: Compile Windows Service Executable
+        shell: pwsh
         run: |
-          cl.exe /MT /O2 /D_CRT_SECURE_NO_WARNINGS windows_service.c `
+          $vcpkgLibs = (Get-ChildItem "C:\vcpkg\installed\x64-windows-static\lib\*.lib" | ForEach-Object { $_.Name })
+          cl.exe /MT /O2 /DCURL_STATICLIB /D_CRT_SECURE_NO_WARNINGS windows_service.c `
             /I C:\vcpkg\installed\x64-windows-static\include `
             /link /LIBPATH:C:\vcpkg\installed\x64-windows-static\lib `
-            libcurl.lib ssleay32.lib libeay32.lib crypt32.lib ws2_32.lib wldap32.lib normaliz.lib advapi32.lib user32.lib `
+            @vcpkgLibs crypt32.lib ws2_32.lib wldap32.lib normaliz.lib advapi32.lib user32.lib secur32.lib bcrypt.lib iphlpapi.lib `
             /OUT:remote_agent.exe
 
       - name: Compile NSIS Installer
@@ -107,18 +123,15 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: gradle
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x android/gradlew
-        working-directory: ${{ github.workspace }}
-        continue-on-error: true
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
       - name: Build Android App (Release APK)
-        run: |
-          cd android
-          if [ ! -f gradlew ]; then gradle wrapper; fi
-          ./gradlew assembleRelease
+        working-directory: android
+        run: gradle assembleRelease
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

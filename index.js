@@ -111,7 +111,7 @@ async function requestReset() {
     await apiCall('/api/forgot', { email: e });
     const status = document.getElementById('resetStatus');
     status.style.color = "#4caf50";
-    status.textContent = "Check the server terminal for the token.";
+    status.textContent = "If the account exists, a reset request was recorded.";
     document.getElementById('requestResetPhase').classList.add('hidden');
     document.getElementById('applyResetPhase').classList.remove('hidden');
 }
