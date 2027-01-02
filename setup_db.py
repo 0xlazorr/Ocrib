@@ -51,7 +51,7 @@ def setup():
             generated = True
         cursor.execute(
             "INSERT INTO users (username, email, password) VALUES (?, ?, ?)",
-            ("admin", "admin@test.com", hash_password(admin_password)),
+            ("admin", "admin@example.com", hash_password(admin_password)),
         )
         if generated:
             print(f"Default admin account created: admin / {admin_password}")

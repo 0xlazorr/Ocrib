@@ -40,7 +40,7 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Depends: libc6, libcurl4
-Maintainer: 0xlazorr <107036465+0xlazorr@users.noreply.github.com>
+Maintainer: Fetch Relay Maintainers <maintainers@example.com>
 Description: Fetch Relay Remote Download Agent
  A lightweight background daemon that runs on receiver devices
  to trigger and stream remote file downloads.

@@ -120,7 +120,7 @@ class TestFetchRelayBroker(unittest.TestCase):
         base = f"http://127.0.0.1:{self.web_port}"
         buf = io.StringIO()
         with redirect_stdout(buf):
-            st, _ = _http_json(f"{base}/api/forgot", {"email": "admin@test.com"})
+            st, _ = _http_json(f"{base}/api/forgot", {"email": "admin@example.com"})
         self.assertEqual(st, 200)
         output = buf.getvalue()
         with broker.state_lock:
