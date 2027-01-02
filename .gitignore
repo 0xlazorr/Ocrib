@@ -3,8 +3,9 @@ remote_agent
 remote_agent.exe
 *.deb
 dmg_root/
-ocrib-agent-mac.dmg
-ocrib-agent-installer.exe
+fetch-relay-agent-mac.dmg
+fetch-relay-agent-installer.exe
+deb_build/
 
 # Database and pairing keys
 auth.key

@@ -1,4 +1,4 @@
-package com.ocrib.agent;
+package com.fetchrelay.agent;
 
 import android.content.Context;
 import android.content.Intent;
@@ -31,7 +31,7 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        prefs = getSharedPreferences("ocrib_settings", Context.MODE_PRIVATE);
+        prefs = getSharedPreferences("fetch_relay_settings", Context.MODE_PRIVATE);
 
         hostInput = findViewById(R.id.hostInput);
         portInput = findViewById(R.id.portInput);
@@ -71,17 +71,17 @@ public class MainActivity extends AppCompatActivity {
 
             Toast.makeText(this, "Settings saved. Restarting service...", Toast.LENGTH_SHORT).show();
 
-            if (OcribAgentService.isRunning()) {
-                stopService(new Intent(this, OcribAgentService.class));
-                startForegroundService(new Intent(this, OcribAgentService.class));
+            if (FetchRelayAgentService.isRunning()) {
+                stopService(new Intent(this, FetchRelayAgentService.class));
+                startForegroundService(new Intent(this, FetchRelayAgentService.class));
             }
         });
 
         toggleServiceBtn.setOnClickListener(v -> {
-            if (OcribAgentService.isRunning()) {
-                stopService(new Intent(this, OcribAgentService.class));
+            if (FetchRelayAgentService.isRunning()) {
+                stopService(new Intent(this, FetchRelayAgentService.class));
             } else {
-                startForegroundService(new Intent(this, OcribAgentService.class));
+                startForegroundService(new Intent(this, FetchRelayAgentService.class));
             }
             updateUI();
         });
@@ -110,7 +110,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateUI() {
-        boolean running = OcribAgentService.isRunning();
+        boolean running = FetchRelayAgentService.isRunning();
         if (running) {
             statusText.setText("Status: Running");
             statusText.setTextColor(0xFF4CAF50); // Green

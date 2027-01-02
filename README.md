@@ -1,32 +1,29 @@
-# Ocrib: Remote Hardware Download Proxy
+# Fetch Relay
 
-Ocrib is a streamlined, global platform that allows you to trigger file downloads on any of your devices from anywhere in the world. Simply log in, link your device with a one-time PIN, and paste a link. Your device handles the rest.
+Fetch Relay is a self-hosted remote download broker and multi-platform device agent. Pair any device using a one-time 6-digit PIN, then dispatch direct download URLs to online devices from a web dashboard anywhere.
 
-## 🚀 Key Features
+## Features
 
-- **Zero-Config Pairing:** Link new devices in seconds using a simple 6-digit PIN.
-- **Global Reach:** Host the broker in the cloud and access your devices from anywhere.
-- **Efficient Agent:** Lightweight C-based agent with minimal footprint and high performance.
-- **Docker Ready:** Deploy the entire server stack with a single command.
-- **Modern UI:** intuitive dashboard for managing devices and tracking history.
+- **PIN-Based Pairing:** Link new receiver devices using a one-time 6-digit PIN exchanged for a persistent device token.
+- **Self-Hosted Broker:** Central Python broker with SQLite storage and a web dashboard for device management, privacy locking, and routing history.
+- **Multi-Platform Agents:** Native receiver agents for Linux (C and Rust), macOS (LaunchAgent), Windows (Windows Service + NSIS installer), and Android (foreground service).
+- **Docker Deployment:** Run the full broker stack with `docker-compose`.
 
----
+## Getting Started (Broker / Server)
 
-## 🛠️ Getting Started (Cloud / Server)
-
-If you want to host the Ocrib platform itself:
-
-### Option A: Using Docker (Recommended)
+### Option A: Docker (Recommended)
 1. Install [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/install/).
-2. Run the platform:
+2. Clone the repository and start the stack:
    ```bash
+   git clone https://github.com/0xlazorr/fetch-relay.git
+   cd fetch-relay
    make docker-up
    ```
-3. Access your dashboard at `http://your-server-ip:5000`.
+3. Open the dashboard at `http://your-server-ip:5000`.
 
-### Option B: Running Locally
-1. Ensure you have Python 3.x installed.
-2. Initialize the database:
+### Option B: Run Locally
+1. Ensure Python 3 is installed.
+2. Initialize the SQLite database:
    ```bash
    make setup
    ```
@@ -35,36 +32,36 @@ If you want to host the Ocrib platform itself:
    make broker
    ```
 
----
+For cloud VPS deployment behind Nginx and Let's Encrypt TLS, see [hosting_guide.md](hosting_guide.md).
 
-## 📡 Setting Up a Receiver (The Agent)
+## Setting Up a Receiver Agent
 
-On the device where you want to receive files:
+On the device that will receive files:
 
-1. Download the source or the `install.sh` script.
-2. Run the installer:
+1. Build the C agent (requires `gcc` and `libcurl`):
    ```bash
-   ./install.sh
+   make agent
    ```
-3. Start the agent by pointing it to your server:
+   Or build a Debian package on Linux with `./build_deb.sh`, install on macOS with `./install_mac.sh`, or compile the Rust agent in `agent.rs`.
+2. Start the agent pointing to your broker:
    ```bash
-   ./remote_agent <your-server-ip-or-domain>
+   ./remote_agent <your-server-ip-or-domain> 8080
    ```
-4. Note the **6-digit PIN** displayed in the terminal.
-5. Log into the web dashboard and enter this PIN under "Link New Device".
+3. Note the 6-digit PIN printed by the agent.
+4. Sign in to the web dashboard and enter the PIN under "1. Link New Device".
 
----
+## Architecture
 
-## 📖 Architecture
+- **Broker (`broker.py`):** Serves the web dashboard on port `5000` and maintains persistent TCP connections with paired agents on port `8080` using explicit `DeviceStatus` and `ConnectionState` state machines.
+- **Agents (`agent.c`, `agent.rs`, `windows_service.c`, `android/`):** Lightweight background daemons that connect to the broker, validate incoming HTTP/HTTPS URLs, sanitize filenames, and stream files directly to disk.
+- **Database (`setup_db.py`, SQLite):** Stores PBKDF2-hashed user accounts, device tokens, and routing history.
 
-- **Broker (Python):** The central hub. It serves the web dashboard and maintains persistent TCP connections with all active agents.
-- **Agent (C):** A lightweight daemon that sits on the receiver device. It waits for instructions and uses `libcurl` to stream files directly to disk.
-- **Database (SQLite):** Stores user accounts, device tokens, and download history.
+## Security
 
-## 🔒 Security
+- User accounts use PBKDF2-HMAC-SHA256 (200,000 iterations) and expiring sessions.
+- Device auth tokens are saved with `0600` permissions on POSIX systems and zeroized on exit.
+- In production, place the web dashboard behind a TLS reverse proxy (Nginx + Certbot) and restrict direct access to port `5000`.
 
-- **Authentication:** Protected user accounts and device pairing tokens.
-- **Encryption:** (Recommendation) Use a reverse proxy like Nginx with SSL/TLS (Certbot) to encrypt all traffic to the dashboard and between agents.
+## License
 
-## 📜 License
-This project is provided as-is for personal and professional remote file management.
+This project is provided as-is for personal and self-hosted remote file management.

@@ -1,10 +1,10 @@
 @echo off
-title Ocrib Windows Setup
+title Fetch Relay Windows Setup
 echo ===========================================
-echo       OCRIB: WINDOWS AGENT SETUP          
+echo     FETCH RELAY: WINDOWS AGENT SETUP       
 echo ===========================================
 echo.
-echo This script will set up Ocrib on your Windows PC.
+echo This script will set up Fetch Relay on your Windows PC.
 echo.
 
 :: Check for GCC (MinGW)

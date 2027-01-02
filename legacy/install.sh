@@ -1,5 +1,5 @@
 #!/bin/bash
-# Ocrib Agent "One-Click" Installer for Linux and macOS
+# Fetch Relay Agent "One-Click" Installer for Linux and macOS
 
 # Colors for pretty output
 GREEN='\033[0;32m'
@@ -8,7 +8,7 @@ NC='\033[0m' # No Color
 
 clear
 echo -e "${BLUE}===========================================${NC}"
-echo -e "${BLUE}       OCRIB: REMOTE HARDWARE AGENT        ${NC}"
+echo -e "${BLUE}    FETCH RELAY: REMOTE HARDWARE AGENT     ${NC}"
 echo -e "${BLUE}===========================================${NC}"
 echo "Setting up your device for remote downloads..."
 
@@ -23,7 +23,7 @@ if ! command -v gcc &> /dev/null; then
 fi
 
 # Build
-echo "Installing Ocrib components..."
+echo "Installing Fetch Relay components..."
 make agent > /dev/null
 
 if [ $? -eq 0 ]; then

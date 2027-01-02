@@ -1,4 +1,4 @@
-package com.ocrib.agent;
+package com.fetchrelay.agent;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -26,10 +26,10 @@ import java.security.SecureRandom;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class OcribAgentService extends Service {
+public class FetchRelayAgentService extends Service {
 
-    private static final String TAG = "OcribAgentService";
-    private static final String CHANNEL_ID = "OcribAgentServiceChannel";
+    private static final String TAG = "FetchRelayAgentService";
+    private static final String CHANNEL_ID = "FetchRelayAgentServiceChannel";
     private static final int NOTIFICATION_ID = 101;
 
     private static volatile boolean isRunning = false;
@@ -47,7 +47,7 @@ public class OcribAgentService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        prefs = getSharedPreferences("ocrib_settings", Context.MODE_PRIVATE);
+        prefs = getSharedPreferences("fetch_relay_settings", Context.MODE_PRIVATE);
         createNotificationChannel();
     }
 
@@ -61,7 +61,7 @@ public class OcribAgentService extends Service {
                 0, notificationIntent, PendingIntent.FLAG_IMMUTABLE);
 
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("Ocrib Agent Active")
+                .setContentTitle("Fetch Relay Agent Active")
                 .setContentText("Listening for remote downloads...")
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentIntent(pendingIntent)
@@ -74,7 +74,7 @@ public class OcribAgentService extends Service {
         if (downloadExecutor == null || downloadExecutor.isShutdown()) {
             downloadExecutor = Executors.newFixedThreadPool(4);
         }
-        connectionThread = new Thread(this::runConnectionLoop, "OcribConnectionThread");
+        connectionThread = new Thread(this::runConnectionLoop, "FetchRelayConnectionThread");
         connectionThread.start();
 
         return START_STICKY;
@@ -285,7 +285,7 @@ public class OcribAgentService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel serviceChannel = new NotificationChannel(
                     CHANNEL_ID,
-                    "Ocrib Agent Service Channel",
+                    "Fetch Relay Agent Service Channel",
                     NotificationManager.IMPORTANCE_LOW
             );
             NotificationManager manager = getSystemService(NotificationManager.class);

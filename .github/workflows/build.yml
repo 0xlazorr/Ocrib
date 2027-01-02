@@ -1,4 +1,4 @@
-name: Ocrib Agent Cross-Platform Build CI/CD
+name: Fetch Relay Agent Cross-Platform Build CI/CD
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Install dependencies
         run: |
@@ -27,10 +27,10 @@ jobs:
         run: ./build_deb.sh
 
       - name: Upload DEB Artifact
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
-          name: ocrib-agent-linux-deb
-          path: ocrib-agent.deb
+          name: fetch-relay-agent-linux-deb
+          path: fetch-relay-agent.deb
 
   # 2. Build DMG Installer for macOS
   build-macos:
@@ -38,7 +38,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Compile macOS Binary
         run: |
@@ -49,17 +49,17 @@ jobs:
           mkdir -p dmg_root
           cp remote_agent dmg_root/
           cp install_mac.sh dmg_root/
-          cp com.ocrib.agent.plist dmg_root/
-          
+          cp com.fetchrelay.agent.plist dmg_root/
+
       - name: Package DMG Installer
         run: |
-          hdiutil create -volname "Ocrib Agent Installer" -srcfolder dmg_root -ov -format UDZO ocrib-agent-mac.dmg
+          hdiutil create -volname "Fetch Relay Agent Installer" -srcfolder dmg_root -ov -format UDZO fetch-relay-agent-mac.dmg
 
       - name: Upload DMG Artifact
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
-          name: ocrib-agent-mac-dmg
-          path: ocrib-agent-mac.dmg
+          name: fetch-relay-agent-mac-dmg
+          path: fetch-relay-agent-mac.dmg
 
   # 3. Build Windows Executable and Service Installer
   build-windows:
@@ -67,7 +67,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Setup MSVC developer command prompt
         uses: ilammy/msvc-dev-cmd@v1
@@ -89,10 +89,10 @@ jobs:
           makensis installer.nsi
 
       - name: Upload EXE Installer Artifact
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
-          name: ocrib-agent-windows-installer
-          path: ocrib-agent-installer.exe
+          name: fetch-relay-agent-windows-installer
+          path: fetch-relay-agent-installer.exe
 
   # 4. Build APK for Android
   build-android:
@@ -100,10 +100,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Set up Java JDK 17
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
@@ -112,18 +112,16 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x android/gradlew
         working-directory: ${{ github.workspace }}
-        continue-on-error: true # If gradlew wrapper is not yet initialized
+        continue-on-error: true
 
       - name: Build Android App (Release APK)
         run: |
           cd android
-          # Generate Gradle wrapper if missing, then build
           if [ ! -f gradlew ]; then gradle wrapper; fi
           ./gradlew assembleRelease
 
       - name: Upload APK Artifact
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
-          name: ocrib-agent-android-apk
+          name: fetch-relay-agent-android-apk
           path: android/app/build/outputs/apk/release/app-release-unsigned.apk
-EOF

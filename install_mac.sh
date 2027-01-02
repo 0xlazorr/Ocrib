@@ -1,21 +1,21 @@
 #!/bin/bash
-# Ocrib Agent macOS One-Click Installer
+# Fetch Relay Agent macOS One-Click Installer
 
 set -e
 
 # Target paths
 INSTALL_BIN_DIR="$HOME/.local/bin"
 INSTALL_PLIST_DIR="$HOME/Library/LaunchAgents"
-AGENT_WORK_DIR="/Users/Shared/Ocrib"
-PLIST_NAME="com.ocrib.agent.plist"
+AGENT_WORK_DIR="/Users/Shared/FetchRelay"
+PLIST_NAME="com.fetchrelay.agent.plist"
 
-echo "=== Installing Ocrib Agent on macOS ==="
+echo "=== Installing Fetch Relay Agent on macOS ==="
 
 # 1. Create directory structures
 mkdir -p "$INSTALL_BIN_DIR"
 mkdir -p "$INSTALL_PLIST_DIR"
 mkdir -p "$AGENT_WORK_DIR"
-chmod 777 "$AGENT_WORK_DIR" # Ensure write access
+chmod 750 "$AGENT_WORK_DIR"
 
 # 2. Compile or copy the binary
 echo "Compiling the agent binary..."
@@ -33,7 +33,7 @@ cat << EOF > "$INSTALL_PLIST_DIR/$PLIST_NAME"
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.ocrib.agent</string>
+    <string>com.fetchrelay.agent</string>
     <key>ProgramArguments</key>
     <array>
         <string>$INSTALL_BIN_DIR/remote_agent</string>
@@ -47,9 +47,9 @@ cat << EOF > "$INSTALL_PLIST_DIR/$PLIST_NAME"
     <key>WorkingDirectory</key>
     <string>$AGENT_WORK_DIR</string>
     <key>StandardOutPath</key>
-    <string>$AGENT_WORK_DIR/ocrib_agent.log</string>
+    <string>$AGENT_WORK_DIR/fetch_relay_agent.log</string>
     <key>StandardErrorPath</key>
-    <string>$AGENT_WORK_DIR/ocrib_agent.err</string>
+    <string>$AGENT_WORK_DIR/fetch_relay_agent.err</string>
 </dict>
 </plist>
 EOF
@@ -64,5 +64,4 @@ launchctl load "$INSTALL_PLIST_DIR/$PLIST_NAME"
 
 echo "=== Success! macOS installation complete ==="
 echo "The agent will run persistently in the background on every login."
-echo "Logs are available at: $AGENT_WORK_DIR/ocrib_agent.log"
-EOF
+echo "Logs are available at: $AGENT_WORK_DIR/fetch_relay_agent.log"

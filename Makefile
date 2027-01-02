@@ -1,4 +1,4 @@
-# Ocrib Project Makefile
+# Fetch Relay Project Makefile
 
 CC = gcc
 CFLAGS = -Wall -O2
@@ -33,8 +33,8 @@ clean:
 	rm -f $(AGENT_OUT) auth.key platform.db
 
 help:
-	@echo "Ocrib Build & Run Utility"
-	@echo "-------------------------"
+	@echo "Fetch Relay Build & Run Utility"
+	@echo "-------------------------------"
 	@echo "make agent       - Build the hardware agent"
 	@echo "make setup       - Initialize the database"
 	@echo "make broker      - Run the cloud broker locally"

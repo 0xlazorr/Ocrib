@@ -11,7 +11,7 @@
 #define DEFAULT_PORT 8080
 #define DEFAULT_HOST "127.0.0.1"
 #define AUTH_KEY_FILE "auth.key"
-#define SERVICE_NAME "OcribAgentService"
+#define SERVICE_NAME "FetchRelayAgentService"
 #define MAX_TOKEN_LEN 128
 #define MAX_BUFFER_LEN 2048
 #define MAX_FILENAME_LEN 128
@@ -50,7 +50,7 @@ static void send_desktop_notification(const char *filename)
 {
     char message[256];
     snprintf(message, sizeof(message), "Download Complete: %s", filename);
-    MessageBoxA(NULL, message, "Ocrib Agent", MB_OK | MB_ICONINFORMATION);
+    MessageBoxA(NULL, message, "Fetch Relay Agent", MB_OK | MB_ICONINFORMATION);
 }
 
 static void trim_newline(char *s)
@@ -114,7 +114,7 @@ int main(int argc, char *argv[])
             }
         }
 
-        printf("Running Ocrib Agent in Console Mode...\n");
+        printf("Running Fetch Relay Agent in Console Mode...\n");
         AgentThread(NULL);
         return 0;
     }
@@ -209,9 +209,9 @@ DWORD WINAPI AgentThread(LPVOID lpParam)
     char app_data_dir[MAX_PATH];
     char key_filepath[MAX_PATH];
     if (GetEnvironmentVariable("ProgramData", app_data_dir, MAX_PATH) > 0) {
-        snprintf(key_filepath, sizeof(key_filepath), "%s\\Ocrib", app_data_dir);
+        snprintf(key_filepath, sizeof(key_filepath), "%s\\FetchRelay", app_data_dir);
         CreateDirectory(key_filepath, NULL);
-        snprintf(key_filepath, sizeof(key_filepath), "%s\\Ocrib\\%s", app_data_dir, AUTH_KEY_FILE);
+        snprintf(key_filepath, sizeof(key_filepath), "%s\\FetchRelay\\%s", app_data_dir, AUTH_KEY_FILE);
     } else {
         snprintf(key_filepath, sizeof(key_filepath), "%s", AUTH_KEY_FILE);
     }

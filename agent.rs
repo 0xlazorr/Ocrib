@@ -95,7 +95,7 @@ fn send_desktop_notification(filename: &str) {
             .arg("-e")
             .arg("on run argv")
             .arg("-e")
-            .arg("display notification (item 1 of argv) with title \"Ocrib Agent\"")
+            .arg("display notification (item 1 of argv) with title \"Fetch Relay Agent\"")
             .arg("-e")
             .arg("end run")
             .arg("--")
@@ -113,7 +113,7 @@ fn send_desktop_notification(filename: &str) {
         {
             let _ = Command::new("notify-send")
                 .arg("--")
-                .arg("Ocrib Agent")
+                .arg("Fetch Relay Agent")
                 .arg(&message)
                 .status();
         }
@@ -148,7 +148,7 @@ fn main() -> io::Result<()> {
         }
     }
 
-    println!("Ocrib Rust Agent Starting...");
+    println!("Fetch Relay Rust Agent Starting...");
     println!("Connecting to {}:{}", server_host, server_port);
 
     let mut state = AgentState::Disconnected;
@@ -212,7 +212,7 @@ fn main() -> io::Result<()> {
                         continue;
                     }
                     state = AgentState::Active;
-                    println!("Ocrib Active (Rust Agent).");
+                    println!("Fetch Relay Active (Rust Agent).");
                 }
 
                 while state == AgentState::Active {

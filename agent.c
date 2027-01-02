@@ -113,7 +113,7 @@ static void send_desktop_notification(const char *filename)
         char *args[] = {
             "osascript",
             "-e", "on run argv",
-            "-e", "display notification (item 1 of argv) with title \"Ocrib Agent\"",
+            "-e", "display notification (item 1 of argv) with title \"Fetch Relay Agent\"",
             "-e", "end run",
             "--",
             message,
@@ -124,7 +124,7 @@ static void send_desktop_notification(const char *filename)
         char *args[] = {
             "notify-send",
             "--",
-            "Ocrib Agent",
+            "Fetch Relay Agent",
             message,
             NULL
         };
@@ -190,7 +190,7 @@ int main(int argc, char *argv[])
         fclose(token_file);
     }
 
-    printf("Ocrib Agent Starting...\n");
+    printf("Fetch Relay Agent Starting...\n");
     printf("Connecting to %s:%d\n", server_host, server_port);
 
     AgentState state = AGENT_STATE_DISCONNECTED;
@@ -286,7 +286,7 @@ int main(int argc, char *argv[])
                 continue;
             }
             state = AGENT_STATE_ACTIVE;
-            printf("Ocrib Active. Account: %s\n", account_name);
+            printf("Fetch Relay Active. Account: %s\n", account_name);
         }
 
         while (g_running && state == AGENT_STATE_ACTIVE) {

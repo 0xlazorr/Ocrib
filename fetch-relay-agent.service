@@ -1,0 +1,18 @@
+[Unit]
+Description=Fetch Relay Remote Download Agent
+After=network.target
+Documentation=https://github.com/0xlazorr/fetch-relay
+
+[Service]
+Type=simple
+User=fetch-relay
+Group=fetch-relay
+EnvironmentFile=-/etc/default/fetch-relay-agent
+ExecStart=/usr/bin/remote_agent $FETCH_RELAY_SERVER $FETCH_RELAY_PORT
+Restart=always
+RestartSec=5
+StateDirectory=fetch-relay
+WorkingDirectory=/var/lib/fetch-relay
+
+[Install]
+WantedBy=multi-user.target

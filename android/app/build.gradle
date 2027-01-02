@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'com.ocrib.agent'
+    namespace 'com.fetchrelay.agent'
     compileSdk 33
 
     defaultConfig {
-        applicationId "com.ocrib.agent"
+        applicationId "com.fetchrelay.agent"
         minSdk 21
         targetSdk 33
         versionCode 1

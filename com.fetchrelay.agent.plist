@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.ocrib.agent</string>
+    <string>com.fetchrelay.agent</string>
     <key>ProgramArguments</key>
     <array>
         <string>/usr/local/bin/remote_agent</string>
@@ -16,10 +16,10 @@
     <key>RunAtLoad</key>
     <true/>
     <key>WorkingDirectory</key>
-    <string>/Users/Shared/Ocrib</string>
+    <string>/Users/Shared/FetchRelay</string>
     <key>StandardOutPath</key>
-    <string>/Users/Shared/Ocrib/ocrib_agent.log</string>
+    <string>/Users/Shared/FetchRelay/fetch_relay_agent.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/Shared/Ocrib/ocrib_agent.err</string>
+    <string>/Users/Shared/FetchRelay/fetch_relay_agent.err</string>
 </dict>
 </plist>
