@@ -86,9 +86,9 @@ jobs:
       - name: Setup MSVC developer command prompt
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Install static libcurl (Schannel TLS) using vcpkg
+      - name: Install static libcurl using vcpkg
         run: |
-          vcpkg install curl[schannel]:x64-windows-static
+          vcpkg install curl:x64-windows-static
 
       - name: Compile Windows Service Executable
         shell: pwsh
